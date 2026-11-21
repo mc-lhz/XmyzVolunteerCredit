@@ -7,6 +7,8 @@ import { memberRoutes } from './routes/members'
 import { semesterRoutes } from './routes/semesters'
 import { activityRoutes } from './routes/activities'
 import { attendanceRoutes } from './routes/attendance'
+import { creditRoutes } from './routes/credits'
+import { rankingRoutes, displayRoutes } from './routes/ranking'
 
 const app = new Hono()
 
@@ -23,6 +25,9 @@ app.route('/api/members', memberRoutes)
 app.route('/api/semesters', semesterRoutes)
 app.route('/api/activities', activityRoutes)
 app.route('/api/activities/:activityId/attendance', attendanceRoutes)
+app.route('/api/credits', creditRoutes)
+app.route('/api/ranking', rankingRoutes)
+app.route('/api/display', displayRoutes)
 
 const port = Number(process.env.PORT ?? 8787)
 serve({ fetch: app.fetch, port }, () => {
