@@ -3,6 +3,9 @@ import { serve } from '@hono/node-server'
 import { errorHandler } from './middleware/error'
 import { authRoutes } from './routes/auth'
 import { userRoutes, auditRoutes } from './routes/users'
+import { memberRoutes } from './routes/members'
+import { semesterRoutes } from './routes/semesters'
+import { activityRoutes } from './routes/activities'
 
 const app = new Hono()
 
@@ -15,6 +18,9 @@ app.get('/health', (c) => c.json({ status: 'ok', time: new Date().toISOString() 
 app.route('/api/auth', authRoutes)
 app.route('/api/users', userRoutes)
 app.route('/api/audit-logs', auditRoutes)
+app.route('/api/members', memberRoutes)
+app.route('/api/semesters', semesterRoutes)
+app.route('/api/activities', activityRoutes)
 
 const port = Number(process.env.PORT ?? 8787)
 serve({ fetch: app.fetch, port }, () => {
