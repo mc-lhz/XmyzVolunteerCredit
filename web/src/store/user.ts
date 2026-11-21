@@ -11,8 +11,11 @@ export const useUserStore = defineStore('user', () => {
   } | null>(null)
   const permissions = ref<string[]>([])
   const loaded = ref(false)
+  // token 用响应式 ref 管理：localStorage 本身不是响应式的，
+  // 若 isLoggedIn 直接读 localStorage，computed 会缓存首次结果导致登录后无法跳转
+  const token = ref(localStorage.getItem('token') ?? '')
 
-  const isLoggedIn = computed(() => !!localStorage.getItem('token'))
+  const isLoggedIn = computed(() => !!token.value)
   const hasPermission = (code: string) => permissions.value.includes(code)
 
   // 快捷 getter（照搬 StudentVue 的 canManageXxx 风格）
@@ -29,6 +32,7 @@ export const useUserStore = defineStore('user', () => {
       user: { id: number; username: string; realName: string; permissions: string[] }
     }>(username, password)
     localStorage.setItem('token', data.token)
+    token.value = data.token
     user.value = data.user
     permissions.value = data.user.permissions ?? []
     loaded.value = true
@@ -53,9 +57,20 @@ export const useUserStore = defineStore('user', () => {
 
   function logout() {
     localStorage.removeItem('token')
+    token.value = ''
     user.value = null
     permissions.value = []
     loaded.value = false
+  }
+
+  // 拦截器在 401 时会清 localStorage 并派发此事件，同步响应式状态
+  if (typeof window !== 'undefined') {
+    window.addEventListener('auth:logout', () => {
+      token.value = ''
+      user.value = null
+      permissions.value = []
+      loaded.value = false
+    })
   }
 
   return {

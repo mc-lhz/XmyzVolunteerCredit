@@ -20,6 +20,7 @@ instance.interceptors.response.use(
 
     if (status === 401) {
       localStorage.removeItem('token')
+      window.dispatchEvent(new Event('auth:logout'))
       if (location.pathname !== '/login') {
         ElMessage.error('登录已过期，请重新登录')
         location.href = '/login'
