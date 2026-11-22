@@ -2,10 +2,10 @@ import { Hono } from 'hono'
 import { eq } from 'drizzle-orm'
 import { z } from 'zod'
 import { getDb } from '../db/client'
-import { semesters } from '../db/schema'
+import { semesters, activities, creditRecords } from '../db/schema'
 import { requireAuth } from '../middleware/auth'
 import { requirePermission } from '../middleware/permission'
-import { badRequest, notFound } from '../lib/errors'
+import { badRequest, notFound, conflict } from '../lib/errors'
 import { audit } from '../lib/audit'
 import { PERMISSIONS } from '../constants/permissions'
 
@@ -56,7 +56,16 @@ semesterRoutes.delete('/:id', requirePermission(PERMISSIONS.SEMESTER_MANAGE), (c
   const id = Number(c.req.param('id'))
   const row = getDb().select().from(semesters).where(eq(semesters.id, id)).get()
   if (!row) throw notFound('学期不存在')
-  getDb().delete(semesters).where(eq(semesters.id, id)).run()
+
+  // 有活动或积分流水引用时拒绝删除（保留积分历史）
+  const db = getDb()
+  const hasActivity = db.select({ id: activities.id }).from(activities).where(eq(activities.semesterId, id)).get()
+  const hasCredit = db.select({ id: creditRecords.id }).from(creditRecords).where(eq(creditRecords.semesterId, id)).get()
+  if (hasActivity || hasCredit) {
+    throw conflict('该学期下存在活动或积分记录，无法删除；请先删除相关活动与流水')
+  }
+
+  db.delete(semesters).where(eq(semesters.id, id)).run()
   audit(c.get('user').id, 'semester.delete', row.name)
   return c.body(null, 204)
 })

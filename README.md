@@ -44,4 +44,14 @@ pnpm db:reset-admin    # 把 admin 密码重置为 admin123，并启用账号、
 
 自定义数据库位置可设环境变量 `DB_PATH`（默认为 `server/data/volunteer_credit.db`）。
 
+## 测试
+
+```bash
+pnpm test       # 单元测试
+pnpm test:api   # 全量接口测试（34 个端点 + 业务断言，临时库隔离，push 前必跑）
+pnpm test:e2e   # Playwright 端到端测试
+```
+
+`test:api` 会自动建临时库、迁移、种子、跑完即删，不污染开发数据；覆盖认证鉴权、全部 CRUD、xlsx 导入、考勤自动加分幂等、积分流水、排名脱敏、删除外键保护等，共 51 项断言。
+
 详细说明见 [设计文档](docs/设计文档.md)。

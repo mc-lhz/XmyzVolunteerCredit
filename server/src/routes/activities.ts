@@ -2,10 +2,10 @@ import { Hono } from 'hono'
 import { eq, desc } from 'drizzle-orm'
 import { z } from 'zod'
 import { getDb } from '../db/client'
-import { activities } from '../db/schema'
+import { activities, attendance, creditRecords } from '../db/schema'
 import { requireAuth, type AuthUser } from '../middleware/auth'
 import { requirePermission } from '../middleware/permission'
-import { badRequest, notFound } from '../lib/errors'
+import { badRequest, notFound, conflict } from '../lib/errors'
 import { audit } from '../lib/audit'
 import { PERMISSIONS } from '../constants/permissions'
 
@@ -70,7 +70,16 @@ activityRoutes.put('/:id', requirePermission(PERMISSIONS.ACTIVITY_MANAGE), async
 activityRoutes.delete('/:id', requirePermission(PERMISSIONS.ACTIVITY_MANAGE), (c) => {
   const id = Number(c.req.param('id'))
   const row = getActivityOr404(id)
-  getDb().delete(activities).where(eq(activities.id, id)).run()
+
+  // 有考勤或积分流水引用时拒绝删除（保留积分历史）
+  const db = getDb()
+  const hasAttendance = db.select({ id: attendance.id }).from(attendance).where(eq(attendance.activityId, id)).get()
+  const hasCredit = db.select({ id: creditRecords.id }).from(creditRecords).where(eq(creditRecords.activityId, id)).get()
+  if (hasAttendance || hasCredit) {
+    throw conflict('该活动下存在考勤或积分记录，无法删除；请先撤销相关流水')
+  }
+
+  db.delete(activities).where(eq(activities.id, id)).run()
   audit(c.get('user').id, 'activity.delete', row.name)
   return c.body(null, 204)
 })

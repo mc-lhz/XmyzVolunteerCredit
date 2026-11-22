@@ -3,7 +3,7 @@ import bcrypt from 'bcryptjs'
 import { eq } from 'drizzle-orm'
 import { z } from 'zod'
 import { getDb } from '../db/client'
-import { users, auditLogs } from '../db/schema'
+import { users, auditLogs, activities, attendance, creditRecords } from '../db/schema'
 import { requireAuth } from '../middleware/auth'
 import { requirePermission } from '../middleware/permission'
 import { notFound, conflict, badRequest } from '../lib/errors'
@@ -107,7 +107,19 @@ userRoutes.delete('/:id', requirePermission(PERMISSIONS.ADMIN_MANAGE), (c) => {
   const row = getDb().select().from(users).where(eq(users.id, id)).get()
   if (!row) throw notFound('用户不存在')
 
-  getDb().delete(users).where(eq(users.id, id)).run()
+  // 有外键引用时拒绝删除，返回 409 并提示原因（保留审计/业务数据可追溯）
+  const db = getDb()
+  const refs = [
+    db.select({ id: auditLogs.id }).from(auditLogs).where(eq(auditLogs.userId, id)).get(),
+    db.select({ id: activities.id }).from(activities).where(eq(activities.createdBy, id)).get(),
+    db.select({ id: attendance.id }).from(attendance).where(eq(attendance.recordedBy, id)).get(),
+    db.select({ id: creditRecords.id }).from(creditRecords).where(eq(creditRecords.createdBy, id)).get(),
+  ].filter(Boolean)
+  if (refs.length) {
+    throw conflict('该用户存在关联的审计日志或业务记录，无法删除；可改为停用账号')
+  }
+
+  db.delete(users).where(eq(users.id, id)).run()
   audit(c.get('user').id, 'user.delete', row.username)
   return c.body(null, 204)
 })

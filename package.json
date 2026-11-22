@@ -11,6 +11,7 @@
     "db:init": "pnpm db:migrate && pnpm db:seed",
     "build": "pnpm -r build",
     "test": "pnpm -r test",
+    "test:api": "pnpm --filter @xmyz/server test:api",
     "test:e2e": "pnpm --filter @xmyz/web test:e2e"
   },
   "engines": {
