@@ -1,6 +1,8 @@
 import Database from 'better-sqlite3'
 import { drizzle as drizzleLocal } from 'drizzle-orm/better-sqlite3'
 import { drizzle as drizzleD1 } from 'drizzle-orm/d1'
+import { mkdirSync } from 'node:fs'
+import { dirname } from 'node:path'
 import * as schema from './schema'
 
 /**
@@ -23,6 +25,9 @@ export function createDb(env?: WorkerEnv): AppDb {
     return drizzleD1(env.DB, { schema }) as unknown as AppDb
   }
   const dbPath = process.env.DB_PATH ?? './data/volunteer_credit.db'
+  // 新环境（clone 后 data/ 被 gitignore）或自定义 DB_PATH 时父目录可能不存在，
+  // better-sqlite3 会直接抛错；此处确保目录存在，再打开数据库。
+  mkdirSync(dirname(dbPath), { recursive: true })
   const sqlite = new Database(dbPath)
   sqlite.pragma('journal_mode = WAL')
   sqlite.pragma('foreign_keys = ON')
