@@ -7,6 +7,7 @@
     "dev": "pnpm -r --parallel dev",
     "db:migrate": "pnpm --filter @xmyz/server db:migrate",
     "db:seed": "pnpm --filter @xmyz/server db:seed",
+    "db:reset-admin": "pnpm --filter @xmyz/server db:reset-admin",
     "db:init": "pnpm db:migrate && pnpm db:seed",
     "build": "pnpm -r build",
     "test": "pnpm -r test",

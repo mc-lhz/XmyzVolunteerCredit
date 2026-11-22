@@ -34,6 +34,14 @@ pnpm dev        # 并行启动前后端
 > **必须**先执行 `pnpm db:init`，否则数据库是空的，登录会报 `no such table: users`。
 > 该命令幂等：表已存在不会重建，管理员已存在不会重复创建。默认管理员 `admin / admin123`，上线前请改密。
 
+如果 `admin / admin123` 登录提示"用户名或密码错误"（通常是之前用别的密码建过 admin，而 seed 幂等跳过导致密码没更新），强制重置：
+
+```bash
+pnpm db:reset-admin    # 把 admin 密码重置为 admin123，并启用账号、补全权限
+```
+
+命令会打印它操作的数据库绝对路径，可据此确认 `DB_PATH` 是否指错了库。
+
 自定义数据库位置可设环境变量 `DB_PATH`（默认为 `server/data/volunteer_credit.db`）。
 
 详细说明见 [设计文档](docs/设计文档.md)。
