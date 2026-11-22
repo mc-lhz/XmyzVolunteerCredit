@@ -5,6 +5,9 @@
   "description": "志愿者协会分数服务 —— 名单导入、考勤、自动加分、学期排名、公示大屏",
   "scripts": {
     "dev": "pnpm -r --parallel dev",
+    "db:migrate": "pnpm --filter @xmyz/server db:migrate",
+    "db:seed": "pnpm --filter @xmyz/server db:seed",
+    "db:init": "pnpm db:migrate && pnpm db:seed",
     "build": "pnpm -r build",
     "test": "pnpm -r test",
     "test:e2e": "pnpm --filter @xmyz/web test:e2e"
