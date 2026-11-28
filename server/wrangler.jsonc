@@ -1,0 +1,34 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "xmyz-volunteer-credit",
+  "main": "src/worker.ts",
+  "compatibility_date": "2025-09-09",
+  "compatibility_flags": ["nodejs_compat"],
+
+  // 前端静态资源：Vue 构建产物；SPA fallback；/api/* 优先走 Worker
+  "assets": {
+    "directory": "../web/dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/health"]
+  },
+
+  // D1 数据库：database_id 部署前替换为 `wrangler d1 create volunteer_credit` 返回的值
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "volunteer_credit",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "./drizzle"
+    }
+  ],
+
+  // JWT_SECRET 不放这里（明文），用 `wrangler secret put JWT_SECRET` 注入
+  "vars": {
+    "JWT_EXPIRES": "7d"
+  },
+
+  "observability": {
+    "enabled": true
+  }
+}

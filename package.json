@@ -11,7 +11,12 @@
     "db:init": "pnpm db:migrate && pnpm db:seed",
     "build": "pnpm -r build",
     "test": "pnpm -r test",
-    "test:e2e": "pnpm --filter @xmyz/web test:e2e"
+    "test:e2e": "pnpm --filter @xmyz/web test:e2e",
+    "cf:dev": "pnpm --filter @xmyz/server exec wrangler dev",
+    "cf:deploy": "pnpm --filter @xmyz/web build && pnpm --filter @xmyz/server exec wrangler deploy",
+    "cf:d1:migrate:local": "pnpm --filter @xmyz/server exec wrangler d1 migrations apply volunteer_credit --local",
+    "cf:d1:migrate:remote": "pnpm --filter @xmyz/server exec wrangler d1 migrations apply volunteer_credit --remote",
+    "cf:secret": "pnpm --filter @xmyz/server exec wrangler secret put JWT_SECRET"
   },
   "engines": {
     "node": ">=22"
@@ -20,7 +25,8 @@
   "pnpm": {
     "onlyBuiltDependencies": [
       "better-sqlite3",
-      "esbuild"
+      "esbuild",
+      "workerd"
     ]
   }
 }
