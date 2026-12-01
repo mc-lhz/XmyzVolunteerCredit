@@ -5,6 +5,12 @@
   "compatibility_date": "2025-09-09",
   "compatibility_flags": ["nodejs_compat"],
 
+  // 自定义域名（workers.dev 在国内被污染，走自有域名）
+  // 前提：de5.net 已托管在 Cloudflare，且 volunteer 子域不在别处占用
+  "routes": [
+    { "pattern": "volunteer.mclhz.de5.net", "custom_domain": true }
+  ],
+
   // 前端静态资源：Vue 构建产物；SPA fallback；/api/* 优先走 Worker
   "assets": {
     "directory": "../web/dist",
