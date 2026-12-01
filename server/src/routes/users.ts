@@ -44,8 +44,8 @@ export const userRoutes = new Hono()
 userRoutes.use('*', requireAuth)
 
 /** GET /users */
-userRoutes.get('/', requirePermission(PERMISSIONS.ADMIN_MANAGE), (c) => {
-  const list = getDb().select().from(users).all().map(publicUser)
+userRoutes.get('/', requirePermission(PERMISSIONS.ADMIN_MANAGE), async (c) => {
+  const list = (await getDb().select().from(users).all()).map(publicUser)
   return c.json(list)
 })
 
@@ -54,20 +54,20 @@ userRoutes.post('/', requirePermission(PERMISSIONS.ADMIN_MANAGE), async (c) => {
   const parsed = createSchema.safeParse(await c.req.json())
   if (!parsed.success) throw badRequest('参数校验失败', parsed.error.issues)
   const { username, password, realName, permissions } = parsed.data
+  const db = getDb()
 
-  const exists = getDb().select({ id: users.id }).from(users).where(eq(users.username, username)).get()
+  const exists = await db.select({ id: users.id }).from(users).where(eq(users.username, username)).get()
   if (exists) throw conflict('用户名已存在')
 
   const invalid = permissions.filter((p) => !PERMISSION_CODES.includes(p))
   if (invalid.length) throw badRequest(`未知权限码: ${invalid.join(', ')}`)
 
-  const result = getDb()
+  const [row] = await db
     .insert(users)
     .values({ username, passwordHash: bcrypt.hashSync(password, 10), realName, permissions })
-    .run()
-  const row = getDb().select().from(users).where(eq(users.id, Number(result.lastInsertRowid))).get()!
+    .returning()
 
-  audit(c.get('user').id, 'user.create', username)
+  await audit(c.get('user').id, 'user.create', username)
   return c.json(publicUser(row), 201)
 })
 
@@ -76,13 +76,14 @@ userRoutes.put('/:id', requirePermission(PERMISSIONS.ADMIN_MANAGE), async (c) =>
   const id = Number(c.req.param('id'))
   const parsed = updateSchema.safeParse(await c.req.json())
   if (!parsed.success) throw badRequest('参数校验失败', parsed.error.issues)
+  const db = getDb()
 
-  const row = getDb().select().from(users).where(eq(users.id, id)).get()
+  const row = await db.select().from(users).where(eq(users.id, id)).get()
   if (!row) throw notFound('用户不存在')
 
-  getDb().update(users).set(parsed.data).where(eq(users.id, id)).run()
-  audit(c.get('user').id, 'user.update', String(id))
-  return c.json(publicUser(getDb().select().from(users).where(eq(users.id, id)).get()!))
+  await db.update(users).set(parsed.data).where(eq(users.id, id)).run()
+  await audit(c.get('user').id, 'user.update', String(id))
+  return c.json(publicUser((await db.select().from(users).where(eq(users.id, id)).get())!))
 })
 
 /** PUT /users/:id/permissions —— 直接改权限码数组 */
@@ -90,45 +91,50 @@ userRoutes.put('/:id/permissions', requirePermission(PERMISSIONS.PERMISSION_MANA
   const id = Number(c.req.param('id'))
   const parsed = permissionsSchema.safeParse(await c.req.json())
   if (!parsed.success) throw badRequest('参数校验失败', parsed.error.issues)
+  const db = getDb()
 
-  const row = getDb().select().from(users).where(eq(users.id, id)).get()
+  const row = await db.select().from(users).where(eq(users.id, id)).get()
   if (!row) throw notFound('用户不存在')
 
-  getDb().update(users).set({ permissions: parsed.data.permissions }).where(eq(users.id, id)).run()
-  audit(c.get('user').id, 'user.permissions', String(id), { permissions: parsed.data.permissions })
-  return c.json(publicUser(getDb().select().from(users).where(eq(users.id, id)).get()!))
+  await db.update(users).set({ permissions: parsed.data.permissions }).where(eq(users.id, id)).run()
+  await audit(c.get('user').id, 'user.permissions', String(id), {
+    permissions: parsed.data.permissions,
+  })
+  return c.json(publicUser((await db.select().from(users).where(eq(users.id, id)).get())!))
 })
 
 /** DELETE /users/:id */
-userRoutes.delete('/:id', requirePermission(PERMISSIONS.ADMIN_MANAGE), (c) => {
+userRoutes.delete('/:id', requirePermission(PERMISSIONS.ADMIN_MANAGE), async (c) => {
   const id = Number(c.req.param('id'))
   if (id === c.get('user').id) throw badRequest('不能删除当前登录用户')
+  const db = getDb()
 
-  const row = getDb().select().from(users).where(eq(users.id, id)).get()
+  const row = await db.select().from(users).where(eq(users.id, id)).get()
   if (!row) throw notFound('用户不存在')
 
   // 有外键引用时拒绝删除，返回 409 并提示原因（保留审计/业务数据可追溯）
-  const db = getDb()
-  const refs = [
-    db.select({ id: auditLogs.id }).from(auditLogs).where(eq(auditLogs.userId, id)).get(),
-    db.select({ id: activities.id }).from(activities).where(eq(activities.createdBy, id)).get(),
-    db.select({ id: attendance.id }).from(attendance).where(eq(attendance.recordedBy, id)).get(),
-    db.select({ id: creditRecords.id }).from(creditRecords).where(eq(creditRecords.createdBy, id)).get(),
-  ].filter(Boolean)
+  const refs = (
+    await Promise.all([
+      db.select({ id: auditLogs.id }).from(auditLogs).where(eq(auditLogs.userId, id)).get(),
+      db.select({ id: activities.id }).from(activities).where(eq(activities.createdBy, id)).get(),
+      db.select({ id: attendance.id }).from(attendance).where(eq(attendance.recordedBy, id)).get(),
+      db.select({ id: creditRecords.id }).from(creditRecords).where(eq(creditRecords.createdBy, id)).get(),
+    ])
+  ).filter(Boolean)
   if (refs.length) {
     throw conflict('该用户存在关联的审计日志或业务记录，无法删除；可改为停用账号')
   }
 
-  db.delete(users).where(eq(users.id, id)).run()
-  audit(c.get('user').id, 'user.delete', row.username)
+  await db.delete(users).where(eq(users.id, id)).run()
+  await audit(c.get('user').id, 'user.delete', row.username)
   return c.body(null, 204)
 })
 
 /** GET /api/audit-logs —— 操作日志（顶层路由，单独导出） */
 export const auditRoutes = new Hono()
 auditRoutes.use('*', requireAuth)
-auditRoutes.get('/', requirePermission(PERMISSIONS.ADMIN_MANAGE), (c) => {
+auditRoutes.get('/', requirePermission(PERMISSIONS.ADMIN_MANAGE), async (c) => {
   const limit = Math.min(Number(c.req.query('limit') ?? 100), 500)
-  const list = getDb().select().from(auditLogs).orderBy(auditLogs.createdAt).all().slice(-limit).reverse()
-  return c.json(list)
+  const rows = await getDb().select().from(auditLogs).orderBy(auditLogs.createdAt).all()
+  return c.json(rows.slice(-limit).reverse())
 })

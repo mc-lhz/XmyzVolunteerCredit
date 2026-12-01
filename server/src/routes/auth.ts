@@ -5,6 +5,7 @@ import { z } from 'zod'
 import { getDb } from '../db/client'
 import { users } from '../db/schema'
 import { signToken, requireAuth } from '../middleware/auth'
+import { getJwtExpires, getJwtSecret } from '../lib/env'
 import { unauthorized } from '../lib/errors'
 import { audit } from '../lib/audit'
 
@@ -32,13 +33,13 @@ authRoutes.post('/login', async (c) => {
   }
 
   const { username, password } = parsed.data
-  const row = getDb().select().from(users).where(eq(users.username, username)).get()
+  const row = await getDb().select().from(users).where(eq(users.username, username)).get()
   if (!row || !row.status || !bcrypt.compareSync(password, row.passwordHash)) {
     throw unauthorized('用户名或密码错误')
   }
 
-  const token = await signToken(row.id)
-  audit(row.id, 'auth.login', username)
+  const token = await signToken(getJwtSecret(c), row.id, getJwtExpires(c))
+  await audit(row.id, 'auth.login', username)
 
   return c.json({
     token,
