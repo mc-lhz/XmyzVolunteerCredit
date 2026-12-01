@@ -24,7 +24,7 @@ export const memberRoutes = new Hono()
 memberRoutes.use('*', requireAuth)
 
 /** GET /members —— 分页 + 搜索 */
-memberRoutes.get('/', requirePermission(PERMISSIONS.MEMBER_READ), (c) => {
+memberRoutes.get('/', requirePermission(PERMISSIONS.MEMBER_READ), async (c) => {
   const page = Math.max(Number(c.req.query('page') ?? 1), 1)
   const pageSize = Math.min(Number(c.req.query('pageSize') ?? 20), 200)
   const keyword = c.req.query('keyword')?.trim()
@@ -33,8 +33,9 @@ memberRoutes.get('/', requirePermission(PERMISSIONS.MEMBER_READ), (c) => {
   const where = keyword
     ? or(like(members.name, `%${keyword}%`), like(members.studentNo, `%${keyword}%`))
     : undefined
-  const total = db.select({ value: count() }).from(members).where(where).get()!.value
-  const list = db
+  const totalRow = await db.select({ value: count() }).from(members).where(where).get()
+  const total = totalRow!.value
+  const list = await db
     .select()
     .from(members)
     .where(where)
@@ -46,8 +47,12 @@ memberRoutes.get('/', requirePermission(PERMISSIONS.MEMBER_READ), (c) => {
 })
 
 /** GET /members/:id */
-memberRoutes.get('/:id', requirePermission(PERMISSIONS.MEMBER_READ), (c) => {
-  const row = getDb().select().from(members).where(eq(members.id, Number(c.req.param('id')))).get()
+memberRoutes.get('/:id', requirePermission(PERMISSIONS.MEMBER_READ), async (c) => {
+  const row = await getDb()
+    .select()
+    .from(members)
+    .where(eq(members.id, Number(c.req.param('id'))))
+    .get()
   if (!row) throw notFound('成员不存在')
   return c.json(row)
 })
@@ -56,12 +61,16 @@ memberRoutes.get('/:id', requirePermission(PERMISSIONS.MEMBER_READ), (c) => {
 memberRoutes.post('/', requirePermission(PERMISSIONS.MEMBER_MANAGE), async (c) => {
   const parsed = createSchema.safeParse(await c.req.json())
   if (!parsed.success) throw badRequest('参数校验失败', parsed.error.issues)
-  const exists = getDb().select({ id: members.id }).from(members).where(eq(members.studentNo, parsed.data.studentNo)).get()
+  const db = getDb()
+  const exists = await db
+    .select({ id: members.id })
+    .from(members)
+    .where(eq(members.studentNo, parsed.data.studentNo))
+    .get()
   if (exists) throw conflict('学号已存在')
 
-  const result = getDb().insert(members).values(parsed.data).run()
-  const row = getDb().select().from(members).where(eq(members.id, Number(result.lastInsertRowid))).get()!
-  audit(c.get('user').id, 'member.create', parsed.data.studentNo)
+  const [row] = await db.insert(members).values(parsed.data).returning()
+  await audit(c.get('user').id, 'member.create', parsed.data.studentNo)
   return c.json(row, 201)
 })
 
@@ -70,25 +79,32 @@ memberRoutes.put('/:id', requirePermission(PERMISSIONS.MEMBER_MANAGE), async (c)
   const id = Number(c.req.param('id'))
   const parsed = updateSchema.safeParse(await c.req.json())
   if (!parsed.success) throw badRequest('参数校验失败', parsed.error.issues)
-  const row = getDb().select().from(members).where(eq(members.id, id)).get()
+  const db = getDb()
+  const row = await db.select().from(members).where(eq(members.id, id)).get()
   if (!row) throw notFound('成员不存在')
 
   if (parsed.data.studentNo && parsed.data.studentNo !== row.studentNo) {
-    const dup = getDb().select({ id: members.id }).from(members).where(eq(members.studentNo, parsed.data.studentNo)).get()
+    const dup = await db
+      .select({ id: members.id })
+      .from(members)
+      .where(eq(members.studentNo, parsed.data.studentNo))
+      .get()
     if (dup) throw conflict('学号已存在')
   }
-  getDb().update(members).set(parsed.data).where(eq(members.id, id)).run()
-  audit(c.get('user').id, 'member.update', String(id))
-  return c.json(getDb().select().from(members).where(eq(members.id, id)).get())
+  await db.update(members).set(parsed.data).where(eq(members.id, id)).run()
+  await audit(c.get('user').id, 'member.update', String(id))
+  const updated = await db.select().from(members).where(eq(members.id, id)).get()
+  return c.json(updated)
 })
 
 /** DELETE /members/:id */
-memberRoutes.delete('/:id', requirePermission(PERMISSIONS.MEMBER_MANAGE), (c) => {
+memberRoutes.delete('/:id', requirePermission(PERMISSIONS.MEMBER_MANAGE), async (c) => {
   const id = Number(c.req.param('id'))
-  const row = getDb().select().from(members).where(eq(members.id, id)).get()
+  const db = getDb()
+  const row = await db.select().from(members).where(eq(members.id, id)).get()
   if (!row) throw notFound('成员不存在')
-  getDb().delete(members).where(eq(members.id, id)).run()
-  audit(c.get('user').id, 'member.delete', row.studentNo)
+  await db.delete(members).where(eq(members.id, id)).run()
+  await audit(c.get('user').id, 'member.delete', row.studentNo)
   return c.body(null, 204)
 })
 
@@ -121,28 +137,46 @@ memberRoutes.post('/import', requirePermission(PERMISSIONS.MEMBER_IMPORT), async
   const phoneC = col(['电话', '手机', 'phone'])
   if (nameC < 0 || noC < 0) throw badRequest('表头需包含「姓名」和「学号」列')
 
-  const db = getDb()
-  let created = 0
-  let skipped = 0
-  const insertedIds: number[] = []
+  // 先收集行数据（ExcelJS 的 eachRow 是同步回调，不能在里面 await）
+  const rows: {
+    name: string
+    studentNo: string
+    className?: string
+    grade?: string
+    phone?: string
+  }[] = []
   ws.eachRow({ includeEmpty: false }, (row, rowNumber) => {
     if (rowNumber === 1) return
     const cell = (idx: number) => (idx >= 0 ? String(row.getCell(idx + 1).value ?? '').trim() : '')
     const name = cell(nameC)
     const studentNo = cell(noC)
     if (!name || !studentNo) return
-    const exists = db.select({ id: members.id }).from(members).where(eq(members.studentNo, studentNo)).get()
-    if (exists) { skipped++; return }
-    const r = db.insert(members).values({
-      name, studentNo,
+    rows.push({
+      name,
+      studentNo,
       className: cell(classC) || undefined,
       grade: cell(gradeC) || undefined,
       phone: cell(phoneC) || undefined,
-    }).run()
-    insertedIds.push(Number(r.lastInsertRowid))
-    created++
+    })
   })
 
-  audit(c.get('user').id, 'member.import', `xlsx:${file.name}`, { created, skipped })
+  const db = getDb()
+  let created = 0
+  let skipped = 0
+  for (const r of rows) {
+    const exists = await db
+      .select({ id: members.id })
+      .from(members)
+      .where(eq(members.studentNo, r.studentNo))
+      .get()
+    if (exists) {
+      skipped++
+      continue
+    }
+    await db.insert(members).values(r).run()
+    created++
+  }
+
+  await audit(c.get('user').id, 'member.import', `xlsx:${file.name}`, { created, skipped })
   return c.json({ created, skipped, total: created + skipped }, 201)
 })

@@ -26,12 +26,13 @@ export const attendanceRoutes = new Hono()
 attendanceRoutes.use('*', requireAuth)
 
 /** GET /activities/:activityId/attendance —— 某活动的考勤名单 */
-attendanceRoutes.get('/', requirePermission(PERMISSIONS.ATTENDANCE_RECORD), (c) => {
+attendanceRoutes.get('/', requirePermission(PERMISSIONS.ATTENDANCE_RECORD), async (c) => {
   const activityId = Number(c.req.param('activityId'))
-  const activity = getDb().select().from(activities).where(eq(activities.id, activityId)).get()
+  const db = getDb()
+  const activity = await db.select().from(activities).where(eq(activities.id, activityId)).get()
   if (!activity) throw notFound('活动不存在')
 
-  const list = getDb()
+  const list = await db
     .select({
       id: attendance.id,
       memberId: attendance.memberId,
@@ -55,8 +56,8 @@ attendanceRoutes.post('/', requirePermission(PERMISSIONS.ATTENDANCE_RECORD), asy
   const parsed = manualSchema.safeParse(await c.req.json())
   if (!parsed.success) throw badRequest('参数校验失败', parsed.error.issues)
 
-  const result = recordAttendance(activityId, parsed.data.records, c.get('user').id)
-  audit(c.get('user').id, 'attendance.record', String(activityId), result)
+  const result = await recordAttendance(activityId, parsed.data.records, c.get('user').id)
+  await audit(c.get('user').id, 'attendance.record', String(activityId), result)
   return c.json(result, 201)
 })
 
@@ -66,7 +67,8 @@ attendanceRoutes.post('/', requirePermission(PERMISSIONS.ATTENDANCE_RECORD), asy
  */
 attendanceRoutes.post('/import', requirePermission(PERMISSIONS.ATTENDANCE_IMPORT), async (c) => {
   const activityId = Number(c.req.param('activityId'))
-  const activity = getDb().select().from(activities).where(eq(activities.id, activityId)).get()
+  const db = getDb()
+  const activity = await db.select().from(activities).where(eq(activities.id, activityId)).get()
   if (!activity) throw notFound('活动不存在')
 
   const formData = await c.req.formData()
@@ -89,7 +91,10 @@ attendanceRoutes.post('/import', requirePermission(PERMISSIONS.ATTENDANCE_IMPORT
   if (noC < 0) throw badRequest('表头需包含「学号」列')
 
   // 学号 -> memberId 映射
-  const allMembers = getDb().select({ id: members.id, studentNo: members.studentNo }).from(members).all()
+  const allMembers = await db
+    .select({ id: members.id, studentNo: members.studentNo })
+    .from(members)
+    .all()
   const byNo = new Map(allMembers.map((m) => [m.studentNo, m.id]))
 
   const inputs: { memberId: number; status: string }[] = []
@@ -105,7 +110,10 @@ attendanceRoutes.post('/import', requirePermission(PERMISSIONS.ATTENDANCE_IMPORT
   })
   if (!inputs.length) throw badRequest('未匹配到任何有效成员')
 
-  const result = recordAttendance(activityId, inputs, c.get('user').id)
-  audit(c.get('user').id, 'attendance.import', String(activityId), { file: file.name, ...result })
+  const result = await recordAttendance(activityId, inputs, c.get('user').id)
+  await audit(c.get('user').id, 'attendance.import', String(activityId), {
+    file: file.name,
+    ...result,
+  })
   return c.json(result, 201)
 })

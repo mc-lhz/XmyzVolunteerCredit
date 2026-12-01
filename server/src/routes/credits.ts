@@ -24,23 +24,21 @@ creditRoutes.post('/adjust', requirePermission(PERMISSIONS.CREDIT_ADJUST), async
   const parsed = adjustSchema.safeParse(await c.req.json())
   if (!parsed.success) throw badRequest('参数校验失败', parsed.error.issues)
   const { memberId, semesterId, delta, reason } = parsed.data
+  const db = getDb()
 
-  const member = getDb().select().from(members).where(eq(members.id, memberId)).get()
+  const member = await db.select().from(members).where(eq(members.id, memberId)).get()
   if (!member) throw notFound('成员不存在')
 
-  const result = getDb()
+  const [row] = await db
     .insert(creditRecords)
     .values({ memberId, semesterId, delta, reason, createdBy: c.get('user').id })
-    .run()
-  audit(c.get('user').id, 'credit.adjust', String(memberId), { delta, reason })
-  return c.json(
-    { id: Number(result.lastInsertRowid), memberId, semesterId, delta, reason },
-    201,
-  )
+    .returning()
+  await audit(c.get('user').id, 'credit.adjust', String(memberId), { delta, reason })
+  return c.json(row, 201)
 })
 
 /** GET /credits/records —— 流水查询（按成员/学期筛选） */
-creditRoutes.get('/records', requirePermission(PERMISSIONS.CREDIT_REVIEW), (c) => {
+creditRoutes.get('/records', requirePermission(PERMISSIONS.CREDIT_REVIEW), async (c) => {
   const memberId = Number(c.req.query('memberId'))
   const semesterId = Number(c.req.query('semesterId'))
   const conditions = []
@@ -48,7 +46,7 @@ creditRoutes.get('/records', requirePermission(PERMISSIONS.CREDIT_REVIEW), (c) =
   if (semesterId) conditions.push(eq(creditRecords.semesterId, semesterId))
   const where = conditions.length ? and(...conditions) : undefined
 
-  const list = getDb()
+  const list = await getDb()
     .select({
       id: creditRecords.id,
       memberId: creditRecords.memberId,
@@ -71,11 +69,12 @@ creditRoutes.get('/records', requirePermission(PERMISSIONS.CREDIT_REVIEW), (c) =
 })
 
 /** DELETE /credits/records/:id —— 撤销一笔流水（可追溯的修正） */
-creditRoutes.delete('/records/:id', requirePermission(PERMISSIONS.CREDIT_ADJUST), (c) => {
+creditRoutes.delete('/records/:id', requirePermission(PERMISSIONS.CREDIT_ADJUST), async (c) => {
   const id = Number(c.req.param('id'))
-  const row = getDb().select().from(creditRecords).where(eq(creditRecords.id, id)).get()
+  const db = getDb()
+  const row = await db.select().from(creditRecords).where(eq(creditRecords.id, id)).get()
   if (!row) throw notFound('流水记录不存在')
-  getDb().delete(creditRecords).where(eq(creditRecords.id, id)).run()
-  audit(c.get('user').id, 'credit.revoke', String(id), { delta: row.delta, reason: row.reason })
+  await db.delete(creditRecords).where(eq(creditRecords.id, id)).run()
+  await audit(c.get('user').id, 'credit.revoke', String(id), { delta: row.delta, reason: row.reason })
   return c.body(null, 204)
 })
